@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Kartik Singh Keshav</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+/* ── RESET ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+
+/* ── TOKENS ── */
+:root{
+  /* GUI palette */
+  --g-bg:#0a0a0a;
+  --g-surface:#161617;
+  --g-white:#f5f5f7;
+  --g-muted:#6e6e73;
+  --g-border:rgba(255,255,255,0.08);
+  --g-accent:#e8d5b0;
+  --g-accent2:#c8a96e;
+  --g-serif:'DM Serif Display',Georgia,serif;
+  --g-sans:'DM Sans',system-ui,sans-serif;
+
+  /* CLI / Kitty palette */
+  --k-bg:#1e1e2e;
+  --k-surface:#181825;
+  --k-bar:#11111b;
+  --k-white:#cdd6f4;
+  --k-muted:#585b70;
+  --k-cyan:#89dceb;
+  --k-green:#a6e3a1;
+  --k-yellow:#f9e2af;
+  --k-red:#f38ba8;
+  --k-blue:#89b4fa;
+  --k-magenta:#cba6f7;
+  --k-prompt:#89dceb;
+  --k-mono:'JetBrains Mono',monospace;
+}
+
+body{
+  font-family:var(--g-sans);
+  background:var(--g-bg);
+  color:var(--g-white);
+  overflow-x:hidden;
+  cursor:none;
+}
+
+/* ── CURSOR ── */
+.cur{position:fixed;width:8px;height:8px;background:var(--g-accent);border-radius:50%;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);transition:width .25s,height .25s;mix-blend-mode:difference}
+.cur-ring{position:fixed;width:34px;height:34px;border:1px solid rgba(232,213,176,.45);border-radius:50%;pointer-events:none;z-index:9998;transform:translate(-50%,-50%);transition:width .3s,height .3s,opacity .3s}
+#cli-view .cur{background:var(--k-cyan);mix-blend-mode:normal}
+#cli-view .cur-ring{border-color:rgba(137,220,235,.3)}
+
+/* ── MODE TOGGLE ── */
+#mode-toggle{
+  position:fixed;top:20px;right:24px;z-index:1000;
+  background:rgba(255,255,255,0.06);
+  border:1px solid rgba(255,255,255,0.12);
+  color:var(--g-white);
+  font-family:var(--k-mono);
+  font-size:12px;
+  padding:8px 16px;
+  border-radius:100px;
+  cursor:none;
+  backdrop-filter:blur(12px);
+  transition:background .2s,border-color .2s,transform .2s;
+  letter-spacing:.05em;
+}
+#mode-toggle:hover{background:rgba(255,255,255,0.1);border-color:rgba(255,255,255,0.2);transform:scale(1.04)}
+.cli-active #mode-toggle{
+  background:rgba(137,220,235,0.08);
+  border-color:rgba(137,220,235,0.25);
+  color:var(--k-cyan);
+}
+
+/* ── TRANSITION OVERLAY ── */
+#transition-overlay{
+  position:fixed;inset:0;z-index:500;
+  pointer-events:none;
+  display:flex;flex-direction:column;
+  justify-content:center;align-items:center;
+  gap:0;
+  opacity:0;
+}
+#transition-overlay.running{pointer-events:all}
+
+.scanline-block{
+  width:100%;flex:1;
+  background:var(--k-bg);
+  transform:scaleY(0);
+  transform-origin:top;
+}
+.scanline-block.reverse{transform-origin:bottom}
+
+#boot-text{
+  position:absolute;
+  font-family:var(--k-mono);
+  font-size:13px;
+  color:var(--k-green);
+  letter-spacing:.08em;
+  opacity:0;
+  white-space:pre;
+  text-align:center;
+}
+
+/* ── VIEWS ── */
+#gui-view,#cli-view{
+  position:fixed;inset:0;
+  transition:opacity .35s ease;
+  overflow:hidden;
+}
+#gui-view{opacity:1;z-index:10;overflow-y:auto}
+#cli-view{opacity:0;z-index:9;background:var(--k-bg);pointer-events:none}
+body.cli-active #gui-view{opacity:0;pointer-events:none}
+body.cli-active #cli-view{opacity:1;pointer-events:all}
+
+/* ════════════════════════════════
+   GUI MODE
+════════════════════════════════ */
+
+/* Nav */
+nav{
+  position:sticky;top:0;z-index:100;
+  padding:0 56px;height:62px;
+  display:flex;align-items:center;justify-content:space-between;
+  backdrop-filter:blur(20px);
+  background:rgba(10,10,10,.72);
+  border-bottom:1px solid var(--g-border);
+}
+.nav-logo{font-family:var(--g-serif);font-size:20px;color:var(--g-white);text-decoration:none;letter-spacing:-.02em}
+.nav-links{display:flex;gap:32px;list-style:none}
+.nav-links a{color:var(--g-muted);text-decoration:none;font-size:14px;transition:color .2s}
+.nav-links a:hover{color:var(--g-white)}
+
+/* Hero */
+.hero{
+  min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;
+  padding:0 72px 96px;position:relative;overflow:hidden;
+}
+.hero-bg{
+  position:absolute;inset:0;
+  background:
+    radial-gradient(ellipse 80% 60% at 65% 40%,rgba(200,169,110,.07) 0%,transparent 60%),
+    radial-gradient(ellipse 40% 40% at 15% 80%,rgba(232,213,176,.04) 0%,transparent 50%);
+}
+.hero-grid{
+  position:absolute;inset:0;
+  background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+  background-size:80px 80px;
+  mask-image:radial-gradient(ellipse 80% 80% at 50% 50%,black 20%,transparent 100%);
+}
+.hero-eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:var(--g-accent2);margin-bottom:22px;opacity:0;transform:translateY(18px);animation:fadeUp .8s ease .2s forwards}
+.hero-h1{font-family:var(--g-serif);font-size:clamp(52px,8vw,108px);line-height:.95;letter-spacing:-.03em;color:var(--g-white);opacity:0;transform:translateY(28px);animation:fadeUp .9s ease .4s forwards}
+.hero-h1 em{font-style:italic;color:var(--g-accent)}
+.hero-sub{margin-top:28px;font-size:17px;font-weight:300;color:var(--g-muted);max-width:460px;opacity:0;transform:translateY(18px);animation:fadeUp .8s ease .6s forwards}
+.hero-cta{margin-top:44px;display:flex;gap:14px;align-items:center;opacity:0;transform:translateY(18px);animation:fadeUp .8s ease .8s forwards}
+.btn-p{display:inline-flex;align-items:center;gap:8px;background:var(--g-accent);color:#000;padding:13px 26px;border-radius:100px;font-size:14px;font-weight:500;text-decoration:none;transition:background .2s,transform .2s}
+.btn-p:hover{background:var(--g-accent2);transform:scale(1.02)}
+.btn-g{display:inline-flex;align-items:center;gap:8px;color:var(--g-white);padding:13px 26px;border-radius:100px;font-size:14px;text-decoration:none;border:1px solid var(--g-border);transition:border-color .2s,transform .2s}
+.btn-g:hover{border-color:rgba(255,255,255,.28);transform:scale(1.02)}
+
+/* Rocket */
+.rocket-wrap{position:absolute;right:80px;top:50%;transform:translateY(-50%);width:260px;opacity:0;animation:fadeUp 1.2s ease .9s forwards}
+.rocket-wrap svg{width:100%}
+
+/* Stats */
+.stats{background:var(--g-surface);border-top:1px solid var(--g-border);border-bottom:1px solid var(--g-border);padding:28px 72px;display:grid;grid-template-columns:repeat(4,1fr)}
+.stat{padding:0 28px;border-right:1px solid var(--g-border)}
+.stat:first-child{padding-left:0}
+.stat:last-child{border-right:none}
+.stat-n{font-family:var(--g-serif);font-size:38px;line-height:1;color:var(--g-accent);letter-spacing:-.02em}
+.stat-l{font-size:12px;color:var(--g-muted);margin-top:5px}
+
+/* Sections */
+section.gui-sec{padding:110px 72px}
+.sec-label{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--g-accent2);margin-bottom:18px}
+.sec-title{font-family:var(--g-serif);font-size:clamp(32px,5vw,60px);line-height:1.05;letter-spacing:-.02em;color:var(--g-white);max-width:660px}
+.sec-title em{font-style:italic;color:var(--g-accent)}
+
+/* About */
+.about-grid{display:grid;grid-template-columns:1fr 1fr;gap:72px;align-items:center;margin-top:0}
+.about-text{font-size:17px;font-weight:300;line-height:1.8;color:rgba(245,245,247,.72);margin-top:28px}
+.about-text strong{color:var(--g-white);font-weight:500}
+.about-card{background:var(--g-surface);border:1px solid var(--g-border);border-radius:18px;padding:36px;position:relative;overflow:hidden}
+.about-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--g-accent2),transparent)}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.tag{background:rgba(232,213,176,.07);border:1px solid rgba(232,213,176,.14);color:var(--g-accent);font-size:12px;padding:5px 12px;border-radius:100px;transition:background .2s}
+.tag:hover{background:rgba(232,213,176,.14)}
+
+/* Experience */
+.exp-bg{background:var(--g-surface)}
+.exp-grid{margin-top:56px;display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.exp-card{background:var(--g-bg);padding:36px;position:relative;overflow:hidden;transition:background .25s}
+.exp-card:hover{background:#0f0f0f}
+.exp-card::after{content:'';position:absolute;bottom:0;left:36px;right:36px;height:1px;background:var(--g-border)}
+.exp-period{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--g-accent2);margin-bottom:10px}
+.exp-role{font-family:var(--g-serif);font-size:22px;line-height:1.2;color:var(--g-white);letter-spacing:-.01em}
+.exp-co{font-size:13px;color:var(--g-muted);margin-top:5px}
+.exp-desc{font-size:14px;font-weight:300;color:rgba(245,245,247,.6);margin-top:14px;line-height:1.7}
+.exp-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+.chip{font-size:11px;color:var(--g-muted);background:rgba(255,255,255,.04);border:1px solid var(--g-border);padding:3px 9px;border-radius:4px}
+
+/* Projects */
+.proj-grid{margin-top:56px;display:grid;grid-template-columns:2fr 1fr;grid-template-rows:auto auto;gap:14px}
+.proj-card{background:var(--g-surface);border:1px solid var(--g-border);border-radius:18px;padding:40px;position:relative;overflow:hidden;transition:transform .3s,border-color .3s}
+.proj-card:hover{transform:translateY(-3px);border-color:rgba(232,213,176,.2)}
+.proj-card.feat{grid-row:1/3}
+.proj-card::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 60% 40% at 80% 20%,rgba(200,169,110,.05),transparent);pointer-events:none}
+.proj-icon{width:44px;height:44px;background:rgba(232,213,176,.07);border:1px solid rgba(232,213,176,.14);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:24px}
+.proj-title{font-family:var(--g-serif);font-size:24px;line-height:1.15;letter-spacing:-.01em;color:var(--g-white)}
+.proj-card.feat .proj-title{font-size:32px}
+.proj-desc{font-size:14px;font-weight:300;color:rgba(245,245,247,.58);margin-top:12px;line-height:1.75}
+.proj-meta{display:flex;gap:14px;margin-top:28px;flex-wrap:wrap}
+.proj-meta-i{font-size:12px;color:var(--g-muted);display:flex;align-items:center;gap:5px}
+.proj-meta-i span{color:var(--g-accent2)}
+
+/* Education */
+.edu-bg{background:var(--g-surface)}
+.edu-item{display:grid;grid-template-columns:150px 1fr;gap:40px;padding:36px 0;border-bottom:1px solid var(--g-border);align-items:start}
+.edu-item:first-child{border-top:1px solid var(--g-border)}
+.edu-yr{font-size:12px;color:var(--g-muted);letter-spacing:.05em;padding-top:3px}
+.edu-deg{font-family:var(--g-serif);font-size:20px;color:var(--g-white);line-height:1.2}
+.edu-school{font-size:14px;color:var(--g-accent2);margin-top:5px}
+.edu-note{font-size:13px;color:var(--g-muted);margin-top:7px;font-weight:300}
+
+/* Contact */
+.contact-sec{background:var(--g-bg);text-align:center;padding:140px 72px}
+.contact-links{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:40px}
+.c-link{display:inline-flex;align-items:center;gap:7px;padding:13px 26px;border:1px solid var(--g-border);border-radius:100px;color:var(--g-white);text-decoration:none;font-size:14px;transition:border-color .2s,background .2s,transform .2s}
+.c-link:hover{border-color:rgba(232,213,176,.35);background:rgba(232,213,176,.04);transform:scale(1.02)}
+.c-link.primary{background:var(--g-accent);border-color:var(--g-accent);color:#000}
+.c-link.primary:hover{background:var(--g-accent2);border-color:var(--g-accent2)}
+
+/* Footer */
+footer{background:var(--g-surface);border-top:1px solid var(--g-border);padding:28px 72px;display:flex;justify-content:space-between;font-size:12px;color:var(--g-muted)}
+
+/* Scroll reveal */
+.reveal{opacity:0;transform:translateY(28px);transition:opacity .75s ease,transform .75s ease}
+.reveal.visible{opacity:1;transform:translateY(0)}
+.d1{transition-delay:.1s}.d2{transition-delay:.2s}.d3{transition-delay:.3s}.d4{transition-delay:.4s}
+
+/* Divider */
+.gui-divider{height:1px;background:var(--g-border);margin:0 72px}
+
+@keyframes fadeUp{to{opacity:1;transform:translateY(0)}}
+
+
+/* ════════════════════════════════
+   CLI MODE — KITTY TERMINAL
+════════════════════════════════ */
+
+#cli-view{
+  display:flex;flex-direction:column;
+  font-family:var(--k-mono);
+  font-size:14px;
+  line-height:1.6;
+  color:var(--k-white);
+}
+
+/* Title bar */
+.kitty-bar{
+  background:var(--k-bar);
+  padding:10px 16px;
+  display:flex;align-items:center;gap:10px;
+  border-bottom:1px solid rgba(255,255,255,.05);
+  flex-shrink:0;
+  user-select:none;
+}
+.kitty-dots{display:flex;gap:7px}
+.kitty-dot{width:13px;height:13px;border-radius:50%}
+.dot-r{background:#f38ba8}.dot-y{background:#f9e2af}.dot-g{background:#a6e3a1}
+.kitty-title{
+  flex:1;text-align:center;
+  font-size:12px;color:var(--k-muted);
+  letter-spacing:.05em;
+}
+
+/* Terminal body */
+.kitty-body{
+  flex:1;overflow-y:auto;
+  padding:20px 28px 12px;
+  display:flex;flex-direction:column;
+  scroll-behavior:smooth;
+}
+.kitty-body::-webkit-scrollbar{width:4px}
+.kitty-body::-webkit-scrollbar-track{background:transparent}
+.kitty-body::-webkit-scrollbar-thumb{background:var(--k-muted);border-radius:2px}
+
+/* Boot message */
+.boot-msg{color:var(--k-muted);margin-bottom:20px;font-size:13px}
+.boot-msg .hi{color:var(--k-green);font-size:14px}
+.boot-msg .dim{color:var(--k-muted)}
+
+/* History lines */
+.cli-line{white-space:pre-wrap;word-break:break-word;margin-bottom:2px}
+.cli-line.prompt-line{display:flex;gap:0;align-items:baseline;margin-top:8px}
+.cli-prompt{color:var(--k-cyan);white-space:nowrap}
+.cli-cmd-text{color:var(--k-white)}
+.cli-out{color:var(--k-white);margin-top:2px}
+.cli-out.green{color:var(--k-green)}
+.cli-out.yellow{color:var(--k-yellow)}
+.cli-out.cyan{color:var(--k-cyan)}
+.cli-out.magenta{color:var(--k-magenta)}
+.cli-out.red{color:var(--k-red)}
+.cli-out.blue{color:var(--k-blue)}
+.cli-out.muted{color:var(--k-muted)}
+.cli-out.bold{font-weight:700}
+.cli-spacer{height:6px}
+
+/* Input row */
+.kitty-input-row{
+  display:flex;align-items:center;gap:0;
+  padding:8px 28px 20px;
+  flex-shrink:0;
+  border-top:1px solid rgba(255,255,255,.04);
+}
+.input-prompt{color:var(--k-cyan);font-family:var(--k-mono);font-size:14px;white-space:nowrap;flex-shrink:0}
+.kitty-input{
+  flex:1;background:transparent;border:none;outline:none;
+  font-family:var(--k-mono);font-size:14px;
+  color:var(--k-white);caret-color:var(--k-cyan);
+  padding:0 4px;
+}
+
+/* Blink cursor */
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+/* Mobile */
+@media(max-width:860px){
+  nav{padding:0 20px}
+  .hero{padding:0 20px 72px}
+  .rocket-wrap{display:none}
+  .stats{grid-template-columns:repeat(2,1fr);padding:24px 20px}
+  section.gui-sec{padding:72px 20px}
+  .about-grid{grid-template-columns:1fr;gap:32px}
+  .exp-grid{grid-template-columns:1fr}
+  .proj-grid{grid-template-columns:1fr}
+  .proj-card.feat{grid-row:auto}
+  .edu-item{grid-template-columns:1fr;gap:6px}
+  .contact-sec{padding:96px 20px}
+  footer{padding:20px;flex-direction:column;gap:8px;text-align:center}
+  .gui-divider{margin:0 20px}
+  #mode-toggle{right:16px}
+  .kitty-body{padding:14px 16px 8px}
+  .kitty-input-row{padding:6px 16px 14px}
+  #cli-view{font-size:13px}
+}
+</style>
+</head>
+<body>
+
+<!-- Cursor -->
+<div class="cur" id="cur"></div>
+<div class="cur-ring" id="cur-ring"></div>
+
+<!-- Mode toggle -->
+<button id="mode-toggle" onclick="toggleMode()">⌨ terminal</button>
+
+<!-- Transition overlay -->
+<div id="transition-overlay">
+  <div class="scanline-block" id="sl-top"></div>
+  <div id="boot-text"></div>
+  <div class="scanline-block reverse" id="sl-bot"></div>
+</div>
+
+<!-- ═══════════════════════════
+     GUI VIEW
+═══════════════════════════ -->
+<div id="gui-view">
+
+  <nav>
+    <a href="#" class="nav-logo">KSK</a>
+    <ul class="nav-links">
+      <li><a href="#about">About</a></li>
+      <li><a href="#exp">Experience</a></li>
+      <li><a href="#proj">Projects</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </nav>
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-bg"></div>
+    <div class="hero-grid"></div>
+    <div class="hero-eyebrow">Mechanical Engineer · Karlsruhe, Germany</div>
+    <h1 class="hero-h1">Building things<br>that <em>leave</em><br>the ground.</h1>
+    <p class="hero-sub">Structures engineer at KIRA EuRoC 2026. Mechanical Engineering student at KIT. Bridging precision design with real flight systems.</p>
+    <div class="hero-cta">
+      <a href="#proj" class="btn-p">View Work ↓</a>
+      <a href="#contact" class="btn-g">Get in Touch</a>
+    </div>
+    <!-- Rocket SVG -->
+    <div class="rocket-wrap">
+      <svg viewBox="0 0 240 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M120 18C102 18 82 54 74 108L74 300L120 318L166 300L166 108C158 54 138 18 120 18Z" fill="#1c1c1e" stroke="rgba(232,213,176,0.2)" stroke-width="1"/>
+        <path d="M120 18C111 18 93 46 88 80L152 80C147 46 129 18 120 18Z" fill="#222" stroke="rgba(232,213,176,0.28)" stroke-width="1"/>
+        <line x1="120" y1="80" x2="120" y2="300" stroke="rgba(232,213,176,0.06)" stroke-width="1"/>
+        <path d="M74 248L44 316L74 300Z" fill="#1a1a1a" stroke="rgba(232,213,176,0.14)" stroke-width="1"/>
+        <path d="M166 248L196 316L166 300Z" fill="#1a1a1a" stroke="rgba(232,213,176,0.14)" stroke-width="1"/>
+        <ellipse cx="120" cy="318" rx="46" ry="12" fill="#141414" stroke="rgba(232,213,176,0.18)" stroke-width="1"/>
+        <path d="M74 300L65 346L175 346L166 300Z" fill="#121212" stroke="rgba(232,213,176,0.12)" stroke-width="1"/>
+        <ellipse cx="120" cy="354" rx="30" ry="10" fill="rgba(232,213,176,0.05)"/>
+        <ellipse cx="120" cy="366" rx="18" ry="6" fill="rgba(200,169,110,0.04)"/>
+        <circle cx="120" cy="142" r="13" fill="#0d0d0d" stroke="rgba(232,213,176,0.22)" stroke-width="1"/>
+        <circle cx="120" cy="142" r="7" fill="rgba(232,213,176,0.04)" stroke="rgba(232,213,176,0.12)" stroke-width="1"/>
+        <line x1="98" y1="105" x2="98" y2="264" stroke="rgba(255,255,255,0.035)" stroke-width="1"/>
+        <line x1="142" y1="105" x2="142" y2="264" stroke="rgba(255,255,255,0.035)" stroke-width="1"/>
+        <line x1="82" y1="178" x2="158" y2="178" stroke="rgba(255,255,255,0.035)" stroke-width="1"/>
+        <line x1="78" y1="224" x2="162" y2="224" stroke="rgba(255,255,255,0.035)" stroke-width="1"/>
+        <rect x="74" y="192" width="92" height="3" fill="rgba(232,213,176,0.1)" rx="1.5"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat reveal"><div class="stat-n">3+</div><div class="stat-l">Years engineering experience</div></div>
+    <div class="stat reveal d1"><div class="stat-n">6</div><div class="stat-l">Roles across 3 countries</div></div>
+    <div class="stat reveal d2"><div class="stat-n">EuRoC</div><div class="stat-l">2026 competition team</div></div>
+    <div class="stat reveal d3"><div class="stat-n">KIT</div><div class="stat-l">Germany's top technical university</div></div>
+  </div>
+
+  <!-- About -->
+  <section class="gui-sec" id="about">
+    <div class="about-grid">
+      <div>
+        <div class="sec-label reveal">About</div>
+        <h2 class="sec-title reveal d1">Engineering meets <em>intention.</em></h2>
+        <p class="about-text reveal d2">I'm a mechanical engineering student at <strong>Karlsruhe Institute of Technology</strong>. My work sits at the intersection of structural design, systems thinking, and applied engineering — from designing aft-end assemblies for a competition rocket to building the tools teams actually use.</p>
+        <p class="about-text reveal d3" style="margin-top:14px">Outside the lab: I document cities through a lens, run sub-20 5Ks, and think carefully about the craft of making things well.</p>
+      </div>
+      <div class="reveal d2">
+        <div class="about-card">
+          <div class="sec-label" style="margin-bottom:14px">Technical Skills</div>
+          <div class="tags">
+            <span class="tag">Autodesk Fusion 360</span><span class="tag">Structural Analysis</span>
+            <span class="tag">FMEA / Risk Matrix</span><span class="tag">Python</span>
+            <span class="tag">FEA</span><span class="tag">Composite Design</span>
+            <span class="tag">HTML / CSS / JS</span><span class="tag">Drupal CMS</span>
+            <span class="tag">Technical Documentation</span><span class="tag">Systems Engineering</span>
+          </div>
+          <div style="margin-top:24px;padding-top:20px;border-top:1px solid var(--g-border)">
+            <div class="sec-label" style="margin-bottom:14px">Languages</div>
+            <div class="tags">
+              <span class="tag">English — Fluent</span>
+              <span class="tag">Hindi — Native</span>
+              <span class="tag">German — A1 (learning)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="gui-divider"></div>
+
+  <!-- Experience -->
+  <section class="gui-sec exp-bg" id="exp">
+    <div class="sec-label reveal">Experience</div>
+    <h2 class="sec-title reveal d1">Where I've <em>worked.</em></h2>
+    <div class="exp-grid">
+      <div class="exp-card reveal d1">
+        <div class="exp-period">Nov 2025 — Present</div>
+        <div class="exp-role">Structures Engineer</div>
+        <div class="exp-co">Karlsruhe International Rocketry Association · EuRoC 2026</div>
+        <div class="exp-desc">Booster Bay subteam. Structural design of aft-end assembly, FMEA and risk matrix for engine bay and avionics interface. Retaining ring spec: 7075-T6 aluminium, M6 bolts, H7/h6 fit, ±45° overwrap.</div>
+        <div class="exp-chips"><span class="chip">Structural Design</span><span class="chip">FMEA</span><span class="chip">Fusion 360</span><span class="chip">7075-T6 Al</span></div>
+      </div>
+      <div class="exp-card reveal d2">
+        <div class="exp-period">Apr 2026 — Present</div>
+        <div class="exp-role">IT & Data Science Tutor</div>
+        <div class="exp-co">Karlsruhe Institute of Technology · Part-time</div>
+        <div class="exp-desc">Teaching Python and data science fundamentals to KIT undergraduates. Algorithms, data structures, applied problem-solving.</div>
+        <div class="exp-chips"><span class="chip">Python</span><span class="chip">Data Science</span><span class="chip">Teaching</span></div>
+      </div>
+      <div class="exp-card reveal d1">
+        <div class="exp-period">Jul 2025 — Mar 2026</div>
+        <div class="exp-role">Frontend Web Developer</div>
+        <div class="exp-co">AStA am KIT · Hybrid</div>
+        <div class="exp-desc">Built and maintained KIT student union's bilingual website. Drupal Views, CSS layouts, SSH deployment, content moderation module documentation.</div>
+        <div class="exp-chips"><span class="chip">Drupal</span><span class="chip">CSS</span><span class="chip">SSH</span></div>
+      </div>
+      <div class="exp-card reveal d2">
+        <div class="exp-period">Mar 2022 — Dec 2022</div>
+        <div class="exp-role">Frontend Web Developer</div>
+        <div class="exp-co">Meditok Health Care · Full-time</div>
+        <div class="exp-desc">Frontend development for a healthcare platform. HTML5, web frameworks, cross-functional product team collaboration.</div>
+        <div class="exp-chips"><span class="chip">HTML5</span><span class="chip">Web Dev</span><span class="chip">Frontend</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Projects -->
+  <section class="gui-sec" id="proj">
+    <div class="sec-label reveal">Projects</div>
+    <h2 class="sec-title reveal d1">Things I've <em>built.</em></h2>
+    <div class="proj-grid">
+      <div class="proj-card feat reveal d1">
+        <div class="proj-icon">🚀</div>
+        <div class="proj-title">KIRA EuRoC 2026 — Booster Bay Structural Design</div>
+        <div class="proj-desc">Designed the aft-end structural assembly for a two-stage competition rocket. Retaining ring specification in 7075-T6 aluminium, H7/h6 interference fit analysis, fiberglass bearing stress calculations, bolt-hole stress concentration mitigations (backing ring, 6-bolt pattern, ±45° overwrap), and a full FMEA for the engine bay and avionics-to-engine-bay interface.<br><br>Also produced EuRoC 2025 requirement extraction into team CSV/XLSX schema and an HTML engineering schematic of the strut pass-through thrust transfer architecture.</div>
+        <div class="proj-meta">
+          <div class="proj-meta-i"><span>Team</span> KIRA / EuRoC</div>
+          <div class="proj-meta-i"><span>Role</span> Structures Engineer</div>
+          <div class="proj-meta-i"><span>Tools</span> Fusion 360, FEA, Python</div>
+          <div class="proj-meta-i"><span>Status</span> Active · 2026</div>
+        </div>
+      </div>
+      <div class="proj-card reveal d2">
+        <div class="proj-icon">🌐</div>
+        <div class="proj-title">AStA KIT Multilingual Website</div>
+        <div class="proj-desc">Bilingual EN/DE Drupal CMS for KIT's student union. Custom CSS, content workflows, SSH deployment.</div>
+        <div class="proj-meta"><div class="proj-meta-i"><span>Stack</span> Drupal, CSS, SSH</div></div>
+      </div>
+      <div class="proj-card reveal d3">
+        <div class="proj-icon">📐</div>
+        <div class="proj-title">Thrust Transfer Architecture Schematic</div>
+        <div class="proj-desc">Engineering schematic documenting structural load paths from engine bay to airframe via strut pass-through system.</div>
+        <div class="proj-meta"><div class="proj-meta-i"><span>Output</span> Technical doc / HTML</div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="gui-divider"></div>
+
+  <!-- Education -->
+  <section class="gui-sec edu-bg" id="edu">
+    <div class="sec-label reveal">Education</div>
+    <h2 class="sec-title reveal d1">Where I've <em>studied.</em></h2>
+    <div style="margin-top:48px">
+      <div class="edu-item reveal d1">
+        <div class="edu-yr">Oct 2024 — Oct 2027</div>
+        <div>
+          <div class="edu-deg">B.Sc. Mechanical Engineering</div>
+          <div class="edu-school">Karlsruhe Institute of Technology (KIT)</div>
+          <div class="edu-note">Structural mechanics, materials science, thermodynamics, manufacturing systems.</div>
+        </div>
+      </div>
+      <div class="edu-item reveal d2">
+        <div class="edu-yr">Aug 2023 — Aug 2024</div>
+        <div>
+          <div class="edu-deg">BTech — Computer Science</div>
+          <div class="edu-school">Lovely Professional University</div>
+          <div class="edu-note">Data structures, algorithms, software engineering foundations.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contact -->
+  <section class="contact-sec" id="contact">
+    <div class="sec-label reveal" style="text-align:center">Contact</div>
+    <h2 class="sec-title reveal d1" style="max-width:none;font-size:clamp(44px,7vw,88px);margin:0 auto;text-align:center">Let's build<br><em>something.</em></h2>
+    <p class="reveal d2" style="font-size:17px;font-weight:300;color:var(--g-muted);margin-top:16px;text-align:center">Open to internships, collaborations, and conversations about aerospace structures.</p>
+    <div class="contact-links reveal d3">
+      <a href="mailto:kartik@example.com" class="c-link primary">✉ Send an Email</a>
+      <a href="https://linkedin.com/in/kartik-singh-keshav" target="_blank" class="c-link">LinkedIn</a>
+      <a href="#" class="c-link">Download CV</a>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 Kartik Singh Keshav</span>
+    <span>Mechanical Engineer · KIT · KIRA EuRoC 2026</span>
+  </footer>
+
+</div><!-- /gui-view -->
+
+
+<!-- ═══════════════════════════
+     CLI VIEW
+═══════════════════════════ -->
+<div id="cli-view">
+  <div class="kitty-bar">
+    <div class="kitty-dots">
+      <div class="kitty-dot dot-r"></div>
+      <div class="kitty-dot dot-y"></div>
+      <div class="kitty-dot dot-g"></div>
+    </div>
+    <div class="kitty-title">kartik@ksk ~ zsh</div>
+  </div>
+
+  <div class="kitty-body" id="cli-body"></div>
+
+  <div class="kitty-input-row">
+    <span class="input-prompt" id="input-prompt-label">kartik@ksk:~$ </span>
+    <input class="kitty-input" id="cli-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="type 'help' to start…"/>
+  </div>
+</div>
+
+
+<script>
+/* ══════════════════════════════════════
+   CURSOR
+══════════════════════════════════════ */
+const cur = document.getElementById('cur');
+const ring = document.getElementById('cur-ring');
+let mx=0,my=0,rx=0,ry=0;
+document.addEventListener('mousemove', e=>{
+  mx=e.clientX; my=e.clientY;
+  cur.style.left=mx+'px'; cur.style.top=my+'px';
+});
+(function animRing(){
+  rx+=(mx-rx)*.12; ry+=(my-ry)*.12;
+  ring.style.left=rx+'px'; ring.style.top=ry+'px';
+  requestAnimationFrame(animRing);
+})();
+document.querySelectorAll('a,button,input').forEach(el=>{
+  el.addEventListener('mouseenter',()=>{cur.style.width='14px';cur.style.height='14px';ring.style.width='50px';ring.style.height='50px';ring.style.opacity='.5'});
+  el.addEventListener('mouseleave',()=>{cur.style.width='8px';cur.style.height='8px';ring.style.width='34px';ring.style.height='34px';ring.style.opacity='1'});
+});
+
+/* ══════════════════════════════════════
+   SCROLL REVEAL
+══════════════════════════════════════ */
+const obs = new IntersectionObserver(entries=>{
+  entries.forEach(e=>{ if(e.isIntersecting){e.target.classList.add('visible');obs.unobserve(e.target)} });
+},{threshold:.1});
+document.querySelectorAll('.reveal').forEach(el=>obs.observe(el));
+
+/* ══════════════════════════════════════
+   MODE TOGGLE WITH TRANSITION
+══════════════════════════════════════ */
+let isCLI = false;
+const overlay = document.getElementById('transition-overlay');
+const slTop = document.getElementById('sl-top');
+const slBot = document.getElementById('sl-bot');
+const bootText = document.getElementById('boot-text');
+const toggleBtn = document.getElementById('mode-toggle');
+
+function toggleMode(){
+  if(overlay.classList.contains('running')) return;
+  overlay.classList.add('running');
+  overlay.style.opacity='1';
+
+  const entering = !isCLI ? 'cli' : 'gui';
+  const msgs = entering==='cli'
+    ? ['initializing terminal...','loading profile data...','mounting /home/kartik...','ready.']
+    : ['exiting terminal...','launching gui...','done.'];
+
+  // Animate scanlines in
+  slTop.style.transition='transform .28s cubic-bezier(.4,0,.2,1)';
+  slBot.style.transition='transform .28s cubic-bezier(.4,0,.2,1)';
+  slTop.style.transform='scaleY(1)';
+  slBot.style.transform='scaleY(1)';
+
+  let i=0;
+  bootText.style.opacity='1';
+  bootText.textContent='';
+
+  setTimeout(()=>{
+    const iv = setInterval(()=>{
+      if(i<msgs.length){ bootText.textContent += (i>0?'\n':'')+msgs[i]; i++; }
+      else {
+        clearInterval(iv);
+        setTimeout(()=>{
+          isCLI = !isCLI;
+          document.body.classList.toggle('cli-active', isCLI);
+          toggleBtn.textContent = isCLI ? '⬡ visual' : '⌨ terminal';
+          if(isCLI){ focusCLI(); }
+
+          // Scanlines out
+          setTimeout(()=>{
+            slTop.style.transition='transform .3s cubic-bezier(.4,0,.2,1)';
+            slBot.style.transition='transform .3s cubic-bezier(.4,0,.2,1)';
+            slTop.style.transform='scaleY(0)';
+            slBot.style.transform='scaleY(0)';
+            bootText.style.opacity='0';
+            setTimeout(()=>{
+              overlay.style.opacity='0';
+              overlay.classList.remove('running');
+              bootText.textContent='';
+            }, 320);
+          }, 120);
+        }, 200);
+      }
+    }, 220);
+  }, 300);
+}
+
+/* ══════════════════════════════════════
+   CLI ENGINE
+══════════════════════════════════════ */
+const DATA = {
+  name: 'Kartik Singh Keshav',
+  title: 'Mechanical Engineer',
+  location: 'Karlsruhe, Germany',
+  bio: 'Structures engineer at KIRA EuRoC 2026 and Mechanical Engineering student at KIT. I design things that have to survive real forces, under real constraints, in real flight.',
+  skills: ['Autodesk Fusion 360','Structural Analysis','FMEA / Risk Matrix','Python','FEA','Composite Design','HTML/CSS/JS','Drupal','Systems Engineering','Technical Documentation'],
+  links: {
+    linkedin: 'https://linkedin.com/in/kartik-singh-keshav',
+    email: 'kartik@example.com',
+    instagram: '@keshav.captures'
+  },
+  projects: {
+    'kira-eurc': {
+      name: 'KIRA EuRoC 2026 — Booster Bay',
+      team: 'Karlsruhe International Rocketry Association',
+      role: 'Structures Engineer',
+      tools: 'Fusion 360, FEA, Python',
+      status: 'Active · 2026',
+      desc: 'Aft-end structural assembly for a two-stage competition rocket.\nRetaining ring spec: 7075-T6 aluminium, M6 bolts, H7/h6 fit.\nFMEA for engine bay + avionics-to-engine-bay interface.\nBolt-hole stress concentration mitigations: backing ring, 6-bolt pattern, ±45° overwrap.'
+    },
+    'asta-web': {
+      name: 'AStA KIT Multilingual Website',
+      team: 'AStA am KIT',
+      role: 'Frontend Web Developer',
+      tools: 'Drupal, CSS, SSH',
+      status: 'Completed · 2026',
+      desc: 'Bilingual EN/DE CMS for KIT student union.\nCustom CSS layouts, content scheduling, SSH deployment.'
+    },
+    'thrust-schematic': {
+      name: 'Thrust Transfer Architecture Schematic',
+      team: 'KIRA',
+      role: 'Structures Engineer',
+      tools: 'HTML, Technical Documentation',
+      status: 'Completed · 2025',
+      desc: 'Engineering schematic documenting structural load paths\nfrom engine bay to airframe via strut pass-through system.'
+    }
+  },
+  experience: [
+    { period:'Nov 2025–Present', role:'Structures Engineer', co:'Karlsruhe International Rocketry Association' },
+    { period:'Apr 2026–Present', role:'IT & DS Tutor', co:'Karlsruhe Institute of Technology' },
+    { period:'Jul 2025–Mar 2026', role:'Frontend Web Developer', co:'AStA am KIT' },
+    { period:'Mar 2022–Dec 2022', role:'Frontend Web Developer', co:'Meditok Health Care' },
+  ],
+  education: [
+    { period:'2024–2027', deg:'B.Sc. Mechanical Engineering', school:'Karlsruhe Institute of Technology (KIT)' },
+    { period:'2023–2024', deg:'BTech Computer Science', school:'Lovely Professional University' },
+  ]
+};
+
+const COMMANDS = {
+  help(){
+    return [
+      {t:'Available commands:',c:'yellow bold'},
+      {t:'  whoami           — who is this person',c:'green'},
+      {t:'  ls projects      — list all projects',c:'green'},
+      {t:'  cat <slug>       — open a project (e.g. cat kira-eurc)',c:'green'},
+      {t:'  skills           — technical skills',c:'green'},
+      {t:'  experience       — work history',c:'green'},
+      {t:'  education        — academic background',c:'green'},
+      {t:'  links            — contact & social links',c:'green'},
+      {t:'  gui              — switch to visual mode',c:'cyan'},
+      {t:'  clear            — clear terminal',c:'muted'},
+      {t:'  uname            — system info',c:'muted'},
+      {t:'  sudo             — try it',c:'muted'},
+      {t:'  senna            — 🏎',c:'muted'},
+    ];
+  },
+  whoami(){
+    return [
+      {t:`${DATA.name}`,c:'cyan bold'},
+      {t:`${DATA.title} · ${DATA.location}`,c:'yellow'},
+      {t:''},
+      {t:DATA.bio,c:''},
+    ];
+  },
+  'ls projects'(){
+    const lines = [{t:'Projects:',c:'yellow'}];
+    Object.keys(DATA.projects).forEach(slug=>{
+      lines.push({t:`  ${slug.padEnd(20)} ${DATA.projects[slug].name}`,c:'green'});
+    });
+    lines.push({t:'',c:''});
+    lines.push({t:"Use 'cat <slug>' to open a project.",c:'muted'});
+    return lines;
+  },
+  skills(){
+    const lines = [{t:'Technical Skills:',c:'yellow'}];
+    DATA.skills.forEach((s,i)=>lines.push({t:`  ${(i+1).toString().padStart(2,'0')}  ${s}`,c:'green'}));
+    return lines;
+  },
+  experience(){
+    const lines = [{t:'Work History:',c:'yellow'}];
+    DATA.experience.forEach(e=>{
+      lines.push({t:''});
+      lines.push({t:`  ${e.role}`,c:'cyan'});
+      lines.push({t:`  ${e.co}`,c:'green'});
+      lines.push({t:`  ${e.period}`,c:'muted'});
+    });
+    return lines;
+  },
+  education(){
+    const lines = [{t:'Education:',c:'yellow'}];
+    DATA.education.forEach(e=>{
+      lines.push({t:''});
+      lines.push({t:`  ${e.deg}`,c:'cyan'});
+      lines.push({t:`  ${e.school}`,c:'green'});
+      lines.push({t:`  ${e.period}`,c:'muted'});
+    });
+    return lines;
+  },
+  links(){
+    return [
+      {t:'Links:',c:'yellow'},
+      {t:`  linkedin   ${DATA.links.linkedin}`,c:'blue'},
+      {t:`  email      ${DATA.links.email}`,c:'green'},
+      {t:`  instagram  ${DATA.links.instagram}`,c:'magenta'},
+    ];
+  },
+  uname(){
+    return [
+      {t:'KSK-OS v2.7  (KIT kernel, KIRA module loaded)',c:'green'},
+      {t:'Arch: mechanical+web  Uptime: 3+ years',c:'muted'},
+    ];
+  },
+  sudo(){
+    return [
+      {t:'[sudo] password for kartik:',c:'yellow'},
+      {t:'Sorry, try again.',c:'red'},
+      {t:'Sorry, try again.',c:'red'},
+      {t:'sudo: 3 incorrect password attempts — nice try.',c:'red'},
+    ];
+  },
+  senna(){
+    return [
+      {t:'"And so you touch this limit, something happens and you suddenly can go a little bit further.',c:'yellow'},
+      {t:' With your mind power, your determination, your instinct, and the experience as well,',c:'yellow'},
+      {t:' you can fly very high."',c:'yellow'},
+      {t:''},
+      {t:'  — Ayrton Senna',c:'magenta'},
+    ];
+  },
+  gui(){
+    setTimeout(()=>toggleMode(),200);
+    return [{t:'Switching to visual mode...',c:'cyan'}];
+  },
+  clear(){
+    document.getElementById('cli-body').innerHTML='';
+    printBoot();
+    return null;
+  }
+};
+
+// Cat handler
+function catProject(slug){
+  const p = DATA.projects[slug];
+  if(!p) return [{t:`cat: ${slug}: No such project. Run 'ls projects' to see all.`,c:'red'}];
+  return [
+    {t:`━━ ${p.name} ━━`,c:'cyan bold'},
+    {t:''},
+    {t:`  Role:    ${p.role}`,c:'green'},
+    {t:`  Team:    ${p.team}`,c:'green'},
+    {t:`  Tools:   ${p.tools}`,c:'green'},
+    {t:`  Status:  ${p.status}`,c:'yellow'},
+    {t:''},
+    ...p.desc.split('\n').map(l=>({t:'  '+l,c:''})),
+  ];
+}
+
+// History
+let cmdHistory=[], histIdx=-1;
+
+const body = document.getElementById('cli-body');
+const input = document.getElementById('cli-input');
+
+function printBoot(){
+  body.innerHTML='';
+  appendLines([
+    {t:'Welcome to KSK Terminal v1.0',c:'green bold'},
+    {t:`Logged in as kartik · ${new Date().toDateString()}`,c:'muted'},
+    {t:"Type 'help' for available commands.",c:'muted'},
+    {t:''},
+  ]);
+}
+
+function appendLines(lines){
+  lines.forEach(l=>{
+    const div = document.createElement('div');
+    div.className = 'cli-line cli-out' + (l.c ? ' '+l.c.split(' ').join(' ') : '');
+    div.textContent = l.t ?? '';
+    body.appendChild(div);
+  });
+  body.scrollTop = body.scrollHeight;
+}
+
+function appendPromptLine(cmd){
+  const row = document.createElement('div');
+  row.className='cli-line prompt-line';
+  row.innerHTML=`<span class="cli-prompt">kartik@ksk:~$ </span><span class="cli-cmd-text">${escHtml(cmd)}</span>`;
+  body.appendChild(row);
+}
+
+function escHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function runCommand(raw){
+  const cmd = raw.trim();
+  if(!cmd) return;
+  cmdHistory.unshift(cmd); histIdx=-1;
+  appendPromptLine(cmd);
+
+  let result;
+  if(cmd.startsWith('cat ')){
+    result = catProject(cmd.slice(4).trim());
+  } else if(COMMANDS[cmd]){
+    result = COMMANDS[cmd]();
+  } else {
+    result = [{t:`zsh: command not found: ${cmd}`,c:'red'},{t:"Type 'help' to see available commands.",c:'muted'}];
+  }
+
+  if(result){ appendLines([...result, {t:''}]); }
+}
+
+input.addEventListener('keydown', e=>{
+  if(e.key==='Enter'){ runCommand(input.value); input.value=''; }
+  else if(e.key==='ArrowUp'){ e.preventDefault(); if(histIdx<cmdHistory.length-1){histIdx++;input.value=cmdHistory[histIdx]} }
+  else if(e.key==='ArrowDown'){ e.preventDefault(); if(histIdx>0){histIdx--;input.value=cmdHistory[histIdx]}else{histIdx=-1;input.value=''} }
+  else if(e.key==='Tab'){
+    e.preventDefault();
+    const allCmds=[...Object.keys(COMMANDS),'cat kira-eurc','cat asta-web','cat thrust-schematic'];
+    const match=allCmds.find(c=>c.startsWith(input.value));
+    if(match) input.value=match;
+  }
+});
+
+function focusCLI(){ input.focus(); }
+
+// Click body to focus input
+document.getElementById('cli-view').addEventListener('click',()=>input.focus());
+
+// Init CLI
+printBoot();
+
+// Init scroll reveal for GUI
+document.getElementById('gui-view').addEventListener('scroll',()=>{
+  document.querySelectorAll('#gui-view .reveal:not(.visible)').forEach(el=>{
+    const rect=el.getBoundingClientRect();
+    if(rect.top<window.innerHeight*.9) el.classList.add('visible');
+  });
+});
+</script>
+</body>
+</html>
